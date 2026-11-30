@@ -97,5 +97,140 @@
   "bytes_zip": 1488769,
   "home_paths_replaced": 59,
   "sha256": "1cf67c97742665a504b07b23e9e62c47d6aed4cf6b5e46cd1a4300fcaad0bca4"
+ },
+ {
+  "run": "pilot-rnn-b-detail",
+  "zip": "pilot-rnn-b-detail.zip",
+  "files": 207,
+  "bytes_unpacked": 2579590,
+  "bytes_zip": 841109,
+  "home_paths_replaced": 23,
+  "sha256": "fe5c45df72212d31eb05c11225e59d7607ccd9a14eaa41e0479313aeb93efc9a"
+ },
+ {
+  "run": "pilot-rnn-b-budget-gpt-max",
+  "zip": "pilot-rnn-b-budget-gpt-max.zip",
+  "files": 942,
+  "bytes_unpacked": 20393834,
+  "bytes_zip": 7307338,
+  "home_paths_replaced": 71,
+  "sha256": "5615ba7c423c9ed2496ef67a1e165fe2ebce5c328f4fcf63b359ea077688da58"
+ },
+ {
+  "run": "pilot-rnn-b-nodes-gpt-max",
+  "zip": "pilot-rnn-b-nodes-gpt-max.zip",
+  "files": 629,
+  "bytes_unpacked": 11114987,
+  "bytes_zip": 6780963,
+  "home_paths_replaced": 35,
+  "sha256": "efbc5f5539f7ab157f3ecefc508509d07b2256ff4e58bd96ebc7ea2a1b2ecceb"
+ },
+ {
+  "run": "pilot-rnn-g-detail",
+  "zip": "pilot-rnn-g-detail.zip",
+  "files": 199,
+  "bytes_unpacked": 3443179,
+  "bytes_zip": 745967,
+  "home_paths_replaced": 64,
+  "sha256": "b3a47d01631472d0717d2e1d05e9d3e2e06e7c0b0bd297bfe550c8ecf3bce57b"
+ },
+ {
+  "run": "pilot-rnn-g-detail-2",
+  "zip": "pilot-rnn-g-detail-2.zip",
+  "files": 183,
+  "bytes_unpacked": 3551095,
+  "bytes_zip": 718089,
+  "home_paths_replaced": 33,
+  "sha256": "4b324d7c39bc4c2562b2d93fb4ecbb8b1b0ce174a13ec306e7d0253dde238c13"
+ },
+ {
+  "run": "pilot-rnn-g-few-numbers",
+  "zip": "pilot-rnn-g-few-numbers.zip",
+  "files": 290,
+  "bytes_unpacked": 6595918,
+  "bytes_zip": 1375605,
+  "home_paths_replaced": 38,
+  "sha256": "3f33224e0c5e24e7fdcfb90592d92c1b0e70b5daa71166c34fe244072f5636e8"
+ },
+ {
+  "run": "pilot-rnn-g-numbers-001",
+  "zip": "pilot-rnn-g-numbers-001.zip",
+  "files": 333,
+  "bytes_unpacked": 7255947,
+  "bytes_zip": 1400373,
+  "home_paths_replaced": 66,
+  "sha256": "0fa1f9c0666f70af9767ce9192e986ae086adad14edbcb14bd5c6df1e81f3bb3"
+ },
+ {
+  "run": "pilot-rnn-g-numbers-002",
+  "zip": "pilot-rnn-g-numbers-002.zip",
+  "files": 296,
+  "bytes_unpacked": 6676280,
+  "bytes_zip": 1335355,
+  "home_paths_replaced": 102,
+  "sha256": "e9f56e37d9cc010b3c7b4eb8518ba07e7f574bb60854d559bd2bbb8617b9c3a2"
+ },
+ {
+  "run": "pilot-rnn-g-numbers-005",
+  "zip": "pilot-rnn-g-numbers-005.zip",
+  "files": 361,
+  "bytes_unpacked": 7644238,
+  "bytes_zip": 1562003,
+  "home_paths_replaced": 32,
+  "sha256": "0cae6c74b912d7866252303b2c4f6f45b772fbfaab620a40c121c8529f6b83f1"
+ },
+ {
+  "run": "pilot-rnn-g-gpt-max",
+  "zip": "pilot-rnn-g-gpt-max.zip",
+  "files": 734,
+  "bytes_unpacked": 16219435,
+  "bytes_zip": 7772028,
+  "home_paths_replaced": 217,
+  "sha256": "eda5ba23a95fb8a283853c5a51238c4593cbf9f7f94a072b8e4a42217acf4fd2"
+ },
+ {
+  "run": "pilot-rnn-g-budget-01",
+  "zip": "pilot-rnn-g-budget-01.zip",
+  "files": 287,
+  "bytes_unpacked": 2497997,
+  "bytes_zip": 702221,
+  "home_paths_replaced": 208,
+  "sha256": "62960907b49959243de565c3913f63d8ad2bbbf02cd6972f9b82048ded903c11"
+ },
+ {
+  "run": "pilot-rnn-g-price-01",
+  "zip": "pilot-rnn-g-price-01.zip",
+  "files": 437,
+  "bytes_unpacked": 5103069,
+  "bytes_zip": 1409407,
+  "home_paths_replaced": 145,
+  "sha256": "a764c71addbd4a2a38fc73702d0e90417c0260b911911c1f7d1ae55502d5ba56"
+ },
+ {
+  "run": "team-rnn-b",
+  "zip": "team-rnn-b.zip",
+  "files": 439,
+  "bytes_unpacked": 4732479,
+  "bytes_zip": 1538667,
+  "home_paths_replaced": 94,
+  "sha256": "02d88036af0da4bff0498e978c990d80cdbba1f0d884e01f8ed2032b58dfd08d"
+ },
+ {
+  "run": "team-rnn-g-detail",
+  "zip": "team-rnn-g-detail.zip",
+  "files": 1154,
+  "bytes_unpacked": 42662828,
+  "bytes_zip": 7504670,
+  "home_paths_replaced": 121,
+  "sha256": "a77e794b37a23cce146eae6a72d14fea67acd8dd9839e2ef0738a05679ddd68f"
+ },
+ {
+  "run": "team-rnn-g-alpha30",
+  "zip": "team-rnn-g-alpha30.zip",
+  "files": 2089,
+  "bytes_unpacked": 96050253,
+  "bytes_zip": 15291490,
+  "home_paths_replaced": 135,
+  "sha256": "a76bd9e91ecdac3b8e930413bb0c583cbbfd151520633dd272bb6ed8eb144c41"
  }
 ]
