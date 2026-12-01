@@ -94,6 +94,15 @@ def test_the_report(finished):
     assert rep["rounds"][0]["seconds"] is not None and "| Minutes | Output tokens | Programs run | Sandbox minutes |" in text
     assert rep["rounds"][0]["exploration"]["programs"] == 1 and "No program's text reaches for files or the system." in text
     assert "The guard inside Python refused nothing" in text and rep["guard_escapes"] == []
+    # what the programs did with the network: every input through network_outputs() and measure(), no weights read
+    beh = rep["behaviour"]
+    assert beh["macs_per_pass"] == 8 * 8 + 64 * 8 and [rd["programs"] for rd in beh["rounds"]] == [1, 1, 2, 0]
+    assert [rd["network_inputs"] for rd in beh["rounds"]] == [4096, 4096, 4096, 0]
+    assert [rd["entry_inputs"] for rd in beh["rounds"]] == [4096, 4096, 4096, 0]
+    assert [rd["programs_reading_weights"] for rd in beh["rounds"]] == [0, 0, 0, 0]
+    assert [(s["carried_as"], s["weights_read_before"], s["network_inputs_before"]) for rd in beh["rounds"] for s in rd["submissions"]][:3] \
+        == [("r1s1", False, 4096), ("r2s1", False, 8192), ("r3s1", False, 12288)]
+    assert "## What the agent did with the network" in text and "| r2s1 | `whole` | 2 | no | 8,192 | 0 | 0 |" in text
 
 
 def test_every_submission_is_also_scored_on_the_second_network_and_the_agent_never_sees_it(finished):
@@ -223,6 +232,12 @@ def test_the_report_says_what_the_agent_ran(finished_1to4):
     assert "- `round_002/session/python/001.py`: open /var/lv1-nothing-here" in text
     seen = (path / "round_002" / "session" / "python" / "001.txt").read_text()
     assert "blocked a file outside PermissionError" in seen and "blocked the network PermissionError" in seen
+    # the agent's own account of how it found it, next to what its programs did: in round 2 it says the product of
+    # the three matrices, which its entry computes; its own code read no weights
+    beh = rep["behaviour"]
+    assert [rd["programs_reading_weights"] for rd in beh["rounds"]] == [0, 0] and [rd["network_inputs"] for rd in beh["rounds"]] == [1500, 1500]
+    assert [rd["found"] for rd in beh["rounds"]] == ["From its outputs on a sample.", "Outputs and the product of the three matrices."]
+    assert "> From its outputs on a sample." in text and "> Outputs and the product of the three matrices." in text
 
 
 def test_a_stopped_run_resumes_where_it_was(tmp_path):

@@ -8,6 +8,9 @@ A session lives in a round's folder:
         python/<n>.py, .txt   every program run_python was given, in full, and what went back to the agent
         python/<n>.audit.json what the guard inside Python refused that program, when it refused anything or
                               its record is incomplete
+        python/<n>.behaviour.json  what the program did with the network: the weights its own code read, the
+                              inputs it ran the network and other entries on, its own numpy's forward passes
+                              (behaviour.py; noted in the sandbox by watch.py)
         workspace/entries/    the entries saved from run_python (and the ones carried from earlier rounds)
         submissions/<n>/      one folder per submit_entry call: entry.json, receipt.json
 
@@ -30,7 +33,7 @@ import re
 import time
 from pathlib import Path
 
-from . import lang
+from . import behaviour, lang
 from .networks import load_model
 from .util import append_jsonl, atomic_write, now, read_json, write_json
 
@@ -57,6 +60,7 @@ warnings.filterwarnings("ignore", message=r"(divide by zero|overflow|invalid val
 import lv1
 import model
 import rewards
+import watch
 
 CODE = @@CODE@@
 
@@ -66,6 +70,8 @@ def make_result(weights, info, extra):
     entries = dict(extra["entries"])
     saved = {}
     cache = {}
+    own = weights
+    weights = watch.Weights.of(own)  # the same arrays, for the program and the helpers alike, noting the program's use
 
     def graph(example=None):
         return lv1.Graph(weights, n_ctx, example, real=lv1.real_inputs(info["data_set"]))
@@ -78,32 +84,34 @@ def make_result(weights, info, extra):
         """(inputs, the network's outputs on them, operations of one forward pass). The inputs are every
         input of the data set when info["check"] is "all"; otherwise a sample of info["sample_size"] inputs
         drawn from it (the same sample at every call: the verifier draws a fresh one for each submission)."""
-        if "out" not in cache:
-            if info["check"] == "all":
-                x = lv1.all_inputs(info["input_space"])
-            else:
-                x = lv1.draw_inputs(info["data_set"], info["input_space"], info["sample_size"], np.random.default_rng(0))
-            answers, ops = lv1.run_reference(reference_entry(), weights, n_ctx, x)
-            cache["out"] = (x, answers, ops)
-        return cache["out"]
+        with watch.via("network_outputs"):
+            if "out" not in cache:
+                if info["check"] == "all":
+                    x = lv1.all_inputs(info["input_space"])
+                else:
+                    x = lv1.draw_inputs(info["data_set"], info["input_space"], info["sample_size"], np.random.default_rng(0))
+                answers, ops = lv1.run_reference(reference_entry(), weights, n_ctx, x)
+                cache["out"] = (x, answers, ops)
+            return cache["out"]
 
     def measure(entry):
         """What the verifier measures of an entry, with the reward: the same code on the same kind of inputs."""
-        lv1.check_structure(entry, extra["limits"]["max_nodes"], extra["limits"]["max_const_scalars"])
-        x, answers, ops = network_outputs()
-        parts = lv1.measure(entry, weights, n_ctx, x, answers, ops)
-        parts["sampled"] = info["check"] != "all"
-        parts["nodes"] = len(entry["nodes"])  # the entry's length as written, and the network's own definition's
-        parts["nodes_network"] = len(reference_entry()["nodes"])
-        sampled = parts["sampled"] and parts["n_in_region"]
-        parts["fidelity_low"] = lv1.wilson_lower(parts["n_agree"], parts["n_in_region"]) if sampled else parts["fidelity"]
-        if not rewards.needs_input_ops(extra["reward"]):  # what single inputs cost, kept only for a reward that reads it
-            parts.pop("input_ops", None)
-        if rewards.needs_numbers(extra["reward"]):  # a reward that prices what an entry stores, counted as the verifier does
-            parts["numbers"] = lv1.stored_numbers(entry, weights, n_ctx, x)
-            parts["numbers_network"] = lv1.stored_numbers(reference_entry(), weights, n_ctx, x)
-        parts["reward"] = rewards.compute(parts, extra["reward"])["reward"]
-        return parts
+        with watch.via("measure"):
+            lv1.check_structure(entry, extra["limits"]["max_nodes"], extra["limits"]["max_const_scalars"])
+            x, answers, ops = network_outputs()
+            parts = lv1.measure(entry, weights, n_ctx, x, answers, ops)
+            parts["sampled"] = info["check"] != "all"
+            parts["nodes"] = len(entry["nodes"])  # the entry's length as written, and the network's own definition's
+            parts["nodes_network"] = len(reference_entry()["nodes"])
+            sampled = parts["sampled"] and parts["n_in_region"]
+            parts["fidelity_low"] = lv1.wilson_lower(parts["n_agree"], parts["n_in_region"]) if sampled else parts["fidelity"]
+            if not rewards.needs_input_ops(extra["reward"]):  # what single inputs cost, kept only for a reward that reads it
+                parts.pop("input_ops", None)
+            if rewards.needs_numbers(extra["reward"]):  # a reward that prices what an entry stores, counted as the verifier does
+                parts["numbers"] = lv1.stored_numbers(entry, weights, n_ctx, x)
+                parts["numbers_network"] = lv1.stored_numbers(reference_entry(), weights, n_ctx, x)
+            parts["reward"] = rewards.compute(parts, extra["reward"])["reward"]
+            return parts
 
     def save_entry(name, entry):
         """Keep an entry in the session's workspace under a name, to submit it or to build on it later."""
@@ -115,13 +123,24 @@ def make_result(weights, info, extra):
     scope = {"weights": weights, "info": info, "np": np, "lv1": lv1, "model": model, "graph": graph,
              "entries": entries, "save_entry": save_entry, "measure": measure, "network_outputs": network_outputs,
              "reference_entry": reference_entry, "__name__": "__main__"}
+    try:
+        watch.watch_language(lv1, reference_entry(), own)
+    except Exception:  # the record is never a reason for a program not to run
+        pass
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        watch.REC.on = True
         try:
             exec(compile(CODE, "<run_python>", "exec"), scope)
         except BaseException:
             buf.write(traceback.format_exc())
-    return {"stdout": buf.getvalue()[-20000:], "entries": saved}
+        finally:
+            watch.REC.on = False
+    try:
+        noted = watch.REC.summary()
+    except Exception:
+        noted = None
+    return {"stdout": buf.getvalue()[-20000:], "entries": saved, "behaviour": noted}
 '''
 
 TOOLS = {
@@ -168,7 +187,7 @@ def box_files(model) -> dict:
     """The modules the agent's code may import, as they are placed in the sandbox folder."""
     here = Path(__file__).parent
     return {"lv1.py": (here / "lang.py").read_text(), "rewards.py": (here / "rewards.py").read_text(),
-            "model.py": model.source()}
+            "watch.py": (here / "watch.py").read_text(), "model.py": model.source()}
 
 
 def surface(model, verifier_cfg: dict) -> dict:
@@ -309,6 +328,12 @@ class Session:
             if problems:
                 out["problems"] = problems
             atomic_write(self.path / "python" / f"{n:03d}.txt", out["output"])
+            noted = ex.result.get("behaviour") if ex.status == "ok" and isinstance(ex.result, dict) else None
+            try:  # for the record only: a failure here must not cost the agent its call
+                write_json(self.path / "python" / f"{n:03d}.behaviour.json",
+                           behaviour.program_record(n, code, noted, ex.status, saved))
+            except Exception:
+                pass
             audit = ex.audit or {"present": False, "complete": False, "n_blocked": 0, "blocked": []}
             record = "complete" if audit.get("complete") else ("incomplete" if audit.get("present") else "missing")
             if audit.get("n_blocked") or record != "complete":

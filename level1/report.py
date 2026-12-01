@@ -17,7 +17,10 @@ reward function enters into that. (Coverage is the two shares together and fidel
 two axes an entry that answers more inputs wrongly would count as covering more.)
 
 It also says what the agent did to get there: how many programs it ran in the sandbox and for how long, and
-which of them reach for files or the system, for a person to read (in a weak sandbox nothing stops them).
+which of them reach for files or the system, for a person to read (in a weak sandbox nothing stops them);
+and, round by round and up to each submission, what its programs did with the network: whether they read
+the weights and which, on how many inputs they ran the network, and how many forward passes their own
+numpy computed (behaviour.py), next to the agent's own account of how it found what it found.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import budget, lang, rewards, run_config
+from . import behaviour, budget, lang, rewards, run_config
 from .networks import load_model
 from .util import atomic_write, read_json, read_jsonl, write_json
 from .verifier import DEFAULTS, Verifier
@@ -258,7 +261,16 @@ def build(path: Path) -> dict:
         "auth": cfg.get("auth", "login"),
         "spend": budget.state(path, cfg["budget"]) if cfg.get("auth") == "api_key" else None,
         "baseline": _baseline(path),
+        "behaviour": _behaviour(path),
     }
+
+
+def _behaviour(path: Path) -> dict | None:
+    """What the agent's programs did with the network; for the record only, so a failure leaves it out."""
+    try:
+        return behaviour.run_behaviour(path)
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 def _baseline(path: Path) -> dict:
@@ -487,6 +499,8 @@ def markdown(rep: dict) -> str:
     else:
         out += ["", "No program's text reaches for files or the system."]
 
+    out += behaviour_lines(rep.get("behaviour"))
+
     out += ["", "## Submissions", "",
             "Cost: everything the entry computes, per input of its region, over one forward pass. Right and wrong: the "
             "share of the inputs the entry answers rightly and wrongly. On the frontier: no other submission is at least "
@@ -516,6 +530,49 @@ def markdown(rep: dict) -> str:
                 + (f"{mine['reward']:.4f} there on the same sample." if mine.get("status") == "scored" else "nothing there.")]
     out += ["", "## The agent's closing notes", "", "\n".join("> " + line for line in (rep["notes"] or "(none)").splitlines()), ""]
     return "\n".join(out)
+
+
+def behaviour_lines(beh: dict | None) -> list:
+    if not beh:
+        return []
+    out = ["", "## What the agent did with the network", ""]
+    if beh.get("error"):
+        return out + [f"Not worked out: {beh['error']}"]
+    rounds = beh.get("rounds") or []
+    noted = all(rd["noted"] == rd["programs"] for rd in rounds)
+    out += ["Every program's record is in its round's `session/python/NNN.behaviour.json`. Read the weights: the "
+            "programs whose own code took weight arrays out of `weights`, read them through a graph's `.value`, printed "
+            "them or computed with them; building an entry on `g.weight(...)` is not reading them. The network run on: "
+            "inputs the network, written as an entry, was run on with its own weights: through `network_outputs()` (each "
+            "program that calls it runs it once on the whole sample or data set), through `measure()`, or by the program "
+            "itself (`lv1.run_reference`, `lv1.Evaluator`); `network_outputs()` gives the same inputs at every call. "
+            "Forward passes in its own numpy: the program's numpy multiply-adds of weights with other arrays, over the "
+            + (f"{beh['macs_per_pass']:,} of one forward pass" if beh.get("macs_per_pass") else "number of one forward pass")
+            + "; a partial pass counts as part of one. Forward passes by lookups: the places the program read out of weight "
+            "arrays, or arrays made from them alone, that another array gives (as a table is read), over the "
+            + (f"{beh['lookups_per_pass']:,} one forward pass reads at its tokens" if beh.get("lookups_per_pass")
+               else "number one forward pass reads (none here: the count of places is given in brackets)")
+            + ". A program that made a table of the network's answers from the weights runs the network by lookups, with "
+            "no multiply-adds to count."
+            + ("" if noted else " Programs run before the sandbox noted what they did are read from their text alone "
+               "(marked text): which weight arrays they name, and nothing on the inputs they ran."), ""]
+    out += behaviour.table(beh)
+    subs = [s for rd in rounds for s in rd.get("submissions") or []]
+    if subs:
+        out += ["", "Up to each submission, over the whole run so far:", "",
+                "| Entry | Saved as | Programs before it | Weights read | Network run on, inputs | Forward passes in its own numpy "
+                "| Forward passes by lookups |",
+                "| --- | --- | --- | --- | --- | --- | --- |"]
+        for s in subs:
+            out.append(f"| {s['carried_as']} | `{s['name']}` | {s['programs_before']} | {'yes' if s['weights_read_before'] else 'no'} | "
+                       f"{behaviour._n(s['network_inputs_before'])} | {behaviour._n(s['numpy_passes_before'])} | "
+                       f"{behaviour._n(s.get('lookup_passes_before'))} |")
+    told = [rd for rd in rounds if rd.get("found")]
+    if told:
+        out += ["", "How the agent says it found it, round by round (its notes' own section):"]
+        for rd in told:
+            out += ["", f"Round {rd['round']}:", ""] + ["> " + line for line in rd["found"].splitlines()]
+    return out
 
 
 def write(path: Path) -> dict:
