@@ -232,10 +232,19 @@ def found_section(notes: str) -> str:
     return (rest if j < 0 else rest[:j]).strip()
 
 
+def rounds_done(path: Path) -> list:
+    """The rounds that are done, by their numbers: a run continued from another starts where that one ended."""
+    out = []
+    for f in sorted(Path(path).glob("round_[0-9][0-9][0-9]/round.json")):
+        try:
+            out.append(read_json(f))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
 def run_behaviour(path: Path, records: Path | None = None) -> dict:
     """Round by round, and up to each submission: what the agent's programs did. records: a replay's folder."""
-    from .loop import completed
-
     path = Path(path)
     run = read_json(path / "run.json")
     cfg = run["config"]
@@ -245,7 +254,7 @@ def run_behaviour(path: Path, records: Path | None = None) -> dict:
         scale = {"macs": None, "lookups": None}
     macs, looks = scale["macs"], scale["lookups"]
     rounds, before = [], []
-    for rd in completed(path):
+    for rd in rounds_done(path):
         k = rd["round"]
         rows = program_rows(path / f"round_{k:03d}" / "session",
                             None if records is None else Path(records) / f"round_{k:03d}")
@@ -284,7 +293,6 @@ def _same_text(then: str, now: str) -> bool:
 def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=print) -> dict:
     """Run every program of a run again with the record on, in order; write each program's record to
     out/round_k/NNN.behaviour.json, with the status it had then and has now. Returns counts."""
-    from .loop import carried_entries, completed
     from .runner import Limits, run_recipe
     from .sandbox import choose, protected_paths
     from .session import WRAPPER, agent_info, box_files
@@ -295,10 +303,10 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
     cfg = run["config"]
     model = load_model(cfg["model"])
     weights = model.load_weights(cfg["network"])
-    done = completed(path)
+    done = rounds_done(path)
     sb = choose({"sandbox": sandbox}, protected_paths(cfg, model, path) + (str(out.resolve()),))
     counts = {"programs": 0, "ran": 0, "same_status": 0}
-    for i, rd in enumerate(done):
+    for rd in done:
         k = rd["round"]
         if rounds and k not in rounds:
             continue
@@ -306,11 +314,19 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
         state = read_json(session / "session.json")
         folder = out / f"round_{k:03d}"
         folder.mkdir(parents=True, exist_ok=True)
-        entries = dict(carried_entries(path, done[:i]))
-        then = {}
+        then, made_here = {}, set()
         for e in read_jsonl(session / "tools.jsonl"):
             if e.get("tool") == "run_python" and "error" not in (e.get("outcome") or {}):
                 then[len(then) + 1] = (e.get("outcome") or {}).get("status")
+                made_here.update((e.get("outcome") or {}).get("saved") or [])
+        # what the round began with: the entries carried into it, which are those of its workspace it did not save
+        entries = {}
+        for f in sorted((session / "workspace" / "entries").glob("*.json")):
+            if f.stem not in made_here:
+                try:
+                    entries[f.stem] = read_json(f)
+                except (OSError, ValueError):
+                    pass
         info = agent_info(model, state["verifier"])
         limits = Limits.from_config(state["python"])
         for prog in sorted((session / "python").glob("[0-9][0-9][0-9].py")):
