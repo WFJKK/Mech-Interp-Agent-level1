@@ -379,14 +379,15 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
         state = read_json(session / "session.json")
         folder = out / f"round_{k:03d}"
         folder.mkdir(parents=True, exist_ok=True)
-        then, made_here = {}, set()
+        then, made_here, took = {}, set(), {}
         for e in read_jsonl(session / "tools.jsonl"):
             if e.get("tool") == "run_python" and "error" not in (e.get("outcome") or {}):
                 then[len(then) + 1] = (e.get("outcome") or {}).get("status")
+                took[len(then)] = float(e.get("seconds") or 0)
                 made_here.update((e.get("outcome") or {}).get("saved") or [])
         entries = _round_start(path, done, rd, session, made_here)
         info = agent_info(model, state["verifier"])
-        limits = Limits.from_config({**state["python"], "time_limit_s": float(state["python"]["time_limit_s"]) * time_scale})
+        limit = float(state["python"]["time_limit_s"]) * time_scale
         for prog in sorted((session / "python").glob("[0-9][0-9][0-9].py")):
             n = int(prog.stem)
             counts["programs"] += 1
@@ -398,6 +399,9 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
                 continue
             code = prog.read_text()
             extra = {"entries": dict(sorted(entries.items())), "reward": state["reward"], "limits": state["entry"]}
+            # a program its run stopped part way (memory, time) has no counts to compare with: it gets the time it had
+            seconds = limit if then.get(n) not in ("crash", "timeout") else min(limit, max(30.0, time_scale * took.get(n, 0.0)))
+            limits = Limits.from_config({**state["python"], "time_limit_s": seconds})
             ex = run_recipe(wrapper.replace("@@CODE@@", repr(code)), box_files(model), weights, info, extra, limits,
                             None, sandbox=sb)
             got = (ex.result or {}).get("entries") if ex.status == "ok" and isinstance(ex.result, dict) else None
