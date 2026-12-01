@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import (artifacts, budget, continuation, global_baseline, hygiene, lang, pooling, prompt, regions, report,
+from . import (artifacts, behaviour, budget, continuation, global_baseline, hygiene, lang, pooling, prompt, regions, report,
                research_modes, rewards, synthesis)
 from .backends import StopRun, make
 from .networks import load_model
@@ -1071,6 +1071,41 @@ def _baseline_status(path: Path, cfg: dict) -> dict:
             "reason": "This saved configuration has no automatic baseline search or supplied program."}
 
 
+def behaviour_lines(path: Path, cfg: dict, state: dict) -> list:
+    """What each session's programs did with the network (behaviour.py), as a table; for the record only."""
+    try:
+        try:
+            scale = behaviour.forward_scale(load_model(cfg["model"]), cfg["network"])
+        except Exception:
+            scale = {"macs": None, "lookups": None}
+        rows = []
+        for sid, plan in sorted(state.get("sessions", {}).items()):
+            programs = behaviour.program_rows(Path(path) / plan["directory"] / "session")
+            if programs:
+                rows.append((sid, plan.get("role"), behaviour.summarise(programs, scale["macs"], scale["lookups"])))
+        if not rows:
+            return []
+        out = ["## What the agents did with the network", "",
+               "Each program's record is in its session's `session/python/NNN.behaviour.json`; see `level1/behaviour.py` for "
+               "what is counted. Read the weights: the programs whose own code read, printed or computed with weight arrays. "
+               "Forward passes in its own numpy: its multiply-adds of weights with other arrays, over "
+               + (f"the {scale['macs']:,} of one forward pass" if scale["macs"] else "those of one forward pass")
+               + "; by lookups: the places it read out of tables made from the weights, over those one pass reads. "
+               "Programs from before the record are read from their text alone (marked text).", "",
+               "| Session | Role | Programs | Read the weights | Weight arrays read | Network run on, inputs "
+               "| Forward passes in its own numpy | Forward passes by lookups | Other entries run on, inputs |",
+               "| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |"]
+        for sid, role, s in rows:
+            known = s["noted"] == s["programs"]
+            out.append(f"| {sid} | {role or ''} | {s['programs']} | {s['programs_reading_weights']}{'' if known else ' (text)'} | "
+                       f"{', '.join(sorted(s['weights']))} | {behaviour._n(s['network_inputs']) if s['noted'] else 'not noted'} | "
+                       f"{behaviour._n(s['numpy_passes'])} | {behaviour._lookups(s)} | "
+                       f"{behaviour._n(s['entry_inputs']) if s['noted'] else ''} |")
+        return out + [""]
+    except Exception as exc:  # the record must never cost the report
+        return ["## What the agents did with the network", "", f"Not worked out: {type(exc).__name__}: {exc}", ""]
+
+
 def write_report(path) -> None:
     path = Path(path)
     run, archive = read_json(path / "run.json"), read_archive(path)
@@ -1169,6 +1204,7 @@ def write_report(path) -> None:
     lines += ["", "## Execution", "", f"Completed cycles: {sum(c['status'] == 'completed' for c in state.get('cycles', []))}.",
               f"Stop reason: {state.get('stop_reason') or 'research is in progress'}.", "",
               "The raw session receipts, fixed-development comparisons and frozen final checks are kept separately. Final checks never feed research sessions or archive selection. A separate tool-less lead synthesis may describe them after locking.", ""]
+    lines += behaviour_lines(path, run["config"], state)
     lines += ["## Final lead synthesis", "", f"Status: {summary['status']}.", ""]
     if summary.get("markdown"):
         lines += ["[Read the final lead synthesis](lead_summary.md).", ""]

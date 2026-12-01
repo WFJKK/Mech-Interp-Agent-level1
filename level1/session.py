@@ -8,6 +8,9 @@ A session lives in a round's folder:
         python/<n>.py, .txt   every program run_python was given, in full, and what went back to the agent
         python/<n>.audit.json what the guard inside Python refused that program, when it refused anything or
                               its record is incomplete
+        python/<n>.behaviour.json  what the program did with the network: the weights its own code read, the
+                              inputs it ran the network and other entries on, its own numpy's forward passes
+                              (behaviour.py; noted in the sandbox by watch.py)
         workspace/entries/    the entries saved from run_python (and the ones carried from earlier rounds)
         submissions/<n>/      one folder per submit_entry call: entry.json, receipt.json
 
@@ -32,7 +35,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import lang, pooling, rewards
+from . import behaviour, lang, pooling, rewards
 from .networks import load_model
 from .util import append_jsonl, atomic_write, now, read_json, write_json
 
@@ -60,6 +63,7 @@ import lv1
 import model
 import rewards
 import regions
+import watch
 
 CODE = @@CODE@@
 
@@ -69,6 +73,8 @@ def make_result(weights, info, extra):
     entries = dict(extra["entries"])
     saved = {}
     cache = {}
+    own = weights
+    weights = watch.Weights.of(own)  # the same arrays, for the program and the helpers alike, noting the program's use
 
     def graph(example=None):
         return lv1.Graph(weights, n_ctx, example, real=lv1.real_inputs(info["data_set"]))
@@ -93,11 +99,14 @@ def make_result(weights, info, extra):
         cfg, key = evaluation_domain(scope)
         if key not in cache:
             sample_seed = cfg.get("sample_seed")
-            x, how, scope_meta = regions.prepare_inputs(info, weights, cfg,
-                                                       seed=0 if sample_seed is None else sample_seed,
-                                                       limits=extra["limits"])
-            answers, ops = lv1.run_reference(reference_entry(), weights, n_ctx, x)
+            with watch.via("network_outputs"):
+                x, how, scope_meta = regions.prepare_inputs(info, weights, cfg,
+                                                           seed=0 if sample_seed is None else sample_seed,
+                                                           limits=extra["limits"])
+                answers, ops = lv1.run_reference(reference_entry(), weights, n_ctx, x)
             cache[key] = {"out": (x, answers, ops), "how": how, "scope": scope_meta}
+        elif watch.REC.on and watch.REC.via is None:
+            watch.REC.calls["network_outputs"] = watch.REC.calls.get("network_outputs", 0) + 1
         if scope is None:
             info["check"] = cache[key]["how"]["mode"]
             if cache[key]["scope"] is not None:
@@ -108,17 +117,18 @@ def make_result(weights, info, extra):
 
     def measure(entry, scope=None):
         """What the verifier measures of an entry, with the reward: the same code on the same kind of inputs."""
-        lv1.check_structure(entry, extra["limits"]["max_nodes"], extra["limits"]["max_const_scalars"])
-        cfg, key = evaluation_domain(scope)
-        x, answers, ops = network_outputs(scope)
-        parts = regions.measure(entry, weights, n_ctx, x, answers, ops, how=cache[key]["how"],
-                                scope=cache[key]["scope"], verifier_cfg=cfg, limits=extra["limits"])
-        if rewards.needs_numbers(extra["reward"]):  # a reward that prices what an entry stores
-            parts["numbers"], parts["numbers_network"] = lv1.stored_numbers(entry), lv1.stored_numbers(reference_entry())
-        parts["reward"] = rewards.compute(parts, extra["reward"])["reward"]
-        if cache[key]["scope"] is not None:
-            parts["scope"] = cache[key]["scope"]
-        return parts
+        with watch.via("measure"):
+            lv1.check_structure(entry, extra["limits"]["max_nodes"], extra["limits"]["max_const_scalars"])
+            cfg, key = evaluation_domain(scope)
+            x, answers, ops = network_outputs(scope)
+            parts = regions.measure(entry, weights, n_ctx, x, answers, ops, how=cache[key]["how"],
+                                    scope=cache[key]["scope"], verifier_cfg=cfg, limits=extra["limits"])
+            if rewards.needs_numbers(extra["reward"]):  # a reward that prices what an entry stores
+                parts["numbers"], parts["numbers_network"] = lv1.stored_numbers(entry), lv1.stored_numbers(reference_entry())
+            parts["reward"] = rewards.compute(parts, extra["reward"])["reward"]
+            if cache[key]["scope"] is not None:
+                parts["scope"] = cache[key]["scope"]
+            return parts
 
     def save_entry(name, entry):
         """Keep an entry in the session's workspace under a name, to submit it or to build on it later."""
@@ -130,15 +140,26 @@ def make_result(weights, info, extra):
     scope = {"weights": weights, "info": info, "np": np, "lv1": lv1, "model": model, "graph": graph,
              "entries": entries, "save_entry": save_entry, "measure": measure, "network_outputs": network_outputs,
              "reference_entry": reference_entry, "__name__": "__main__"}
+    try:
+        watch.watch_language(lv1, reference_entry(), own)
+    except Exception:  # the record is never a reason for a program not to run
+        pass
     buf = io.StringIO()
     error = None
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        watch.REC.on = True
         try:
             exec(compile(CODE, "<run_python>", "exec"), scope)
         except BaseException as exc:
             error = {"type": type(exc).__name__, "message": str(exc)[:1000]}
             buf.write(traceback.format_exc())
-    return {"stdout": buf.getvalue()[-20000:], "entries": saved, "error": error}
+        finally:
+            watch.REC.on = False
+    try:
+        noted = watch.REC.summary()
+    except Exception:
+        noted = None
+    return {"stdout": buf.getvalue()[-20000:], "entries": saved, "error": error, "behaviour": noted}
 '''
 
 TOOLS = {
@@ -241,7 +262,8 @@ def box_files(model) -> dict:
     """The modules the agent's code may import, as they are placed in the sandbox folder."""
     here = Path(__file__).parent
     return {"lv1.py": (here / "lang.py").read_text(), "rewards.py": (here / "rewards.py").read_text(),
-            "regions.py": (here / "regions.py").read_text(), "model.py": model.source()}
+            "regions.py": (here / "regions.py").read_text(), "watch.py": (here / "watch.py").read_text(),
+            "model.py": model.source()}
 
 
 def surface(model, verifier_cfg: dict) -> dict:
@@ -515,6 +537,12 @@ class Session:
             if problems:
                 out["problems"] = problems
             atomic_write(self.path / "python" / f"{n:03d}.txt", out["output"])
+            noted = ex.result.get("behaviour") if ex.status == "ok" and isinstance(ex.result, dict) else None
+            try:  # for the record only: a failure here must not cost the agent its call
+                write_json(self.path / "python" / f"{n:03d}.behaviour.json",
+                           behaviour.program_record(n, code, noted, ex.status, saved))
+            except Exception:
+                pass
             audit = ex.audit or {"present": False, "complete": False, "n_blocked": 0, "blocked": []}
             record = "complete" if audit.get("complete") else ("incomplete" if audit.get("present") else "missing")
             if audit.get("n_blocked") or record != "complete":

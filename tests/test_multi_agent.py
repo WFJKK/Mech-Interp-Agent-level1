@@ -194,6 +194,15 @@ def test_final_scope_locks_and_audits_are_immutable(completed, monkeypatch):
     assert "Outer probability (exact):" in (path / "report.md").read_text()
 
 
+def test_the_report_says_what_each_session_did_with_the_network(completed):
+    path, _, _, _ = completed
+    state = read_json(path / "multi_agent/state.json")
+    with_programs = [plan for plan in state["sessions"].values() if (path / plan["directory"] / "session/python/001.py").is_file()]
+    assert with_programs and all((path / plan["directory"] / "session/python/001.behaviour.json").is_file() for plan in with_programs)
+    text = (path / "report.md").read_text()
+    assert "## What the agents did with the network" in text and "| Session | Role | Programs | Read the weights |" in text
+
+
 def test_final_audits_preserve_claimed_reward_semantics(tmp_path):
     path, cfg = prepare(tmp_path, reward={"name": "r_alpha_claimed"})
     model = load_model(cfg["model"])
