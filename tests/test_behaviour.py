@@ -196,6 +196,7 @@ def test_the_text_of_a_program(tmp_path):
     assert behaviour.static("for k, v in weights.items():\n    print(k)\n")["takes_all"]
     assert behaviour.static("d = {**weights}\n")["takes_all"] and behaviour.static("d = dict(weights)\n")["takes_all"]
     assert behaviour.static("k = 'input'\nw = weights[k]\n")["takes_some"]
+    assert behaviour.static("W = weights\nw = W['input'][:, 0]\n")["took"] == ["input"]  # under another name
     assert not behaviour.static("for k in weights:\n    print(k)\n")["takes_all"]  # the names only
     broken = behaviour.static("w = weights['input'] +\n")
     assert broken["parsed"] is False and broken["took"] == ["input"]
