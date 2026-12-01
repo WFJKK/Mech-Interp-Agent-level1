@@ -339,9 +339,11 @@ def _round_start(path: Path, done: list, rd: dict, session: Path, made_here: set
     return out
 
 
-def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=print) -> dict:
+def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=print, time_scale: float = 3.0) -> dict:
     """Run every program of a run again with the record on, in order; write each program's record to
-    out/round_k/NNN.behaviour.json, with the status it had then and has now. Returns counts."""
+    out/round_k/NNN.behaviour.json, with the status it had then and has now. Returns counts. time_scale: each
+    program gets this many times its run's time limit, as it ran within it on its own machine, and a program
+    that ran out of time here would leave the next ones without the entries it saved."""
     from .runner import Limits, run_recipe
     from .sandbox import choose, protected_paths
     from .session import WRAPPER, agent_info, box_files
@@ -382,7 +384,7 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
                 made_here.update((e.get("outcome") or {}).get("saved") or [])
         entries = _round_start(path, done, rd, session, made_here)
         info = agent_info(model, state["verifier"])
-        limits = Limits.from_config(state["python"])
+        limits = Limits.from_config({**state["python"], "time_limit_s": float(state["python"]["time_limit_s"]) * time_scale})
         for prog in sorted((session / "python").glob("[0-9][0-9][0-9].py")):
             n = int(prog.stem)
             counts["programs"] += 1
@@ -461,10 +463,11 @@ def main(argv=None) -> int:
     ap.add_argument("--records", help="a replay's folder, to read the records from")
     ap.add_argument("--sandbox", default="landlock", help="the sandbox of a replay (default landlock)")
     ap.add_argument("--rounds", help="the rounds to replay, as 1,2,3 (default all)")
+    ap.add_argument("--time-scale", type=float, default=3.0, help="a replayed program's time limit, in times its run's (default 3)")
     args = ap.parse_args(argv)
     if args.replay:
         rounds = [int(r) for r in args.rounds.split(",")] if args.rounds else None
-        print(replay(Path(args.run), Path(args.replay), args.sandbox, rounds))
+        print(replay(Path(args.run), Path(args.replay), args.sandbox, rounds, time_scale=args.time_scale))
         return 0
     rep = run_behaviour(Path(args.run), Path(args.records) if args.records else None)
     print(f"# {rep['run_id']}: one forward pass is {_n(rep['macs_per_pass'])} multiply-adds of weights with other arrays"
