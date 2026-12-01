@@ -76,8 +76,12 @@ def static(code: str) -> dict:
         out["takes_all"] = bool(re.search(r"\bweights\s*\.\s*(items|values)\s*\(|\*\*\s*weights\b|\bin\s+weights\b", code))
         return out
     took, calls = set(), {}
+    names = {"weights"}  # and the names it is given to (W = weights)
     for node in ast.walk(tree):
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "weights":
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and node.value.id == "weights":
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in names:
             key = node.slice
             if isinstance(key, ast.Constant) and isinstance(key.value, str):
                 took.add(key.value)
@@ -86,11 +90,12 @@ def static(code: str) -> dict:
         elif isinstance(node, ast.Call):
             name = _dotted(node.func)
             short = name.split(".")[-1]
-            if name in ("weights.get", "weights.pop") and node.args and isinstance(node.args[0], ast.Constant):
+            head, _, method = name.rpartition(".")
+            if head in names and method in ("get", "pop") and node.args and isinstance(node.args[0], ast.Constant):
                 took.add(str(node.args[0].value))
-            elif name in ("weights.items", "weights.values", "dict", "weights.copy"):
-                if name != "dict" or any(isinstance(a, ast.Name) and a.id == "weights" for a in node.args):
-                    out["takes_all"] = True
+            elif (head in names and method in ("items", "values", "copy")) or \
+                    (name == "dict" and any(isinstance(a, ast.Name) and a.id in names for a in node.args)):
+                out["takes_all"] = True
             if name in HELPERS or (name.startswith("lv1.") and short in LANGUAGE) or name == "model.reference":
                 calls[name] = calls.get(name, 0) + 1
             if name in ("np.array", "np.asarray", "numpy.array", "numpy.asarray", "np.ascontiguousarray") and node.args:
