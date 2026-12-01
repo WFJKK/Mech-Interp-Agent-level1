@@ -52,6 +52,7 @@ SHAPE_ONLY = ("shape", "size", "ndim", "result_type", "min_scalar_type", "may_sh
               "iscomplexobj", "isrealobj")
 _PLAIN = np.ndarray
 _NUMPY = (np.ndarray, np.generic)
+_ASARRAY = np.asarray  # numpy's own, for this file's work, which is never the program's
 _NUMPY_1 = int(np.__version__.split(".")[0]) < 2  # numpy 1 does not say when a result is to be a number
 
 
@@ -180,7 +181,7 @@ def _wrap(value, names):
 def watched(value, name) -> "Watched":
     """The array as a weight array, noted under name (a weight's name, or several)."""
     names = frozenset([name]) if isinstance(name, str) else frozenset(name)
-    v = np.asarray(value).view(Watched)
+    v = _ASARRAY(value).view(Watched)
     v._names = names
     return v
 
@@ -488,7 +489,7 @@ def _same_weights(weights, own) -> bool:
             return False
         for k, v in own.items():
             w = dict.__getitem__(weights, k) if isinstance(weights, dict) else weights[k]
-            if not np.array_equal(np.asarray(w), v):
+            if not np.array_equal(_ASARRAY(w).view(_PLAIN), v):
                 return False
         return True
     except Exception:
@@ -588,6 +589,41 @@ def watch_language(lv1, network: dict, own: dict) -> None:
     lv1.Expr.value = property(read)
 
 
+CONVERTERS = ("asarray", "array", "asanyarray", "ascontiguousarray", "asfortranarray")
+
+
+def watch_numpy() -> None:
+    """np.asarray, np.array and their kin give a plain array, which numpy makes without a word to the array it
+    is given; a program that turns its weights into float64 first would leave the record there. Called by the
+    program's own code on weight arrays (or a short list of them), they give the same array as one that keeps
+    being noted. For any other caller, and on anything else, they are numpy's own."""
+    for name in CONVERTERS:
+        original = getattr(np, name)
+        if getattr(original, "_watch", False):
+            continue
+
+        def make(original):
+            def converted(*args, **kwargs):
+                result = original(*args, **kwargs)
+                if REC.on and args and type(result) is np.ndarray:
+                    x = args[0]
+                    if isinstance(x, Watched):
+                        names = x._names
+                    elif type(x) in (list, tuple) and len(x) <= 64 and any(isinstance(v, Watched) for v in x):
+                        names = _open_tree_names(x)
+                    else:
+                        return result
+                    if names and by_program():
+                        return _wrap(result, names)
+                return result
+
+            converted.__name__, converted.__qualname__ = original.__name__, getattr(original, "__qualname__", original.__name__)
+            converted.__doc__, converted.__wrapped__, converted._watch = original.__doc__, original, True
+            return converted
+
+        setattr(np, name, make(original))
+
+
 def forward_products(lv1, entry: dict, weights: dict, x) -> int:
     """The multiply-adds of weights with other arrays in one run of an entry on input x, counted as the
     program's own numpy is counted: the scale of a record's mixed_macs, from the network written as an entry."""
@@ -598,7 +634,7 @@ def forward_scale(lv1, entry: dict, weights: dict, x) -> dict:
     """What one run of an entry on input x does with the weights, counted as a program's numpy is counted:
     macs, its multiply-adds of weights with other arrays, and lookups, the places it reads out of them."""
     global REC
-    tokens = np.asarray(x).reshape(-1)
+    tokens = _ASARRAY(x).reshape(-1)
     tokens = tokens.astype(np.float64) if np.issubdtype(tokens.dtype, np.floating) else tokens.astype(np.int64)
     w = {str(k): watched(v, str(k)) for k, v in dict(weights).items()}
     kept, REC = REC, Record()  # a record of its own, so that nothing is added to the program's
@@ -609,7 +645,7 @@ def forward_scale(lv1, entry: dict, weights: dict, x) -> dict:
             args = node.get("args", [])
             op = node["op"]
             if op == "cond":
-                c = np.asarray(vals[args[0]]).reshape(())
+                c = _ASARRAY(vals[args[0]]).reshape(())
                 pick = args[1] if bool(c) else args[2]
                 v, src = vals[pick], sources[pick]
             else:
