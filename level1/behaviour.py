@@ -322,7 +322,16 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
     from .session import WRAPPER, agent_info, box_files
     from .util import write_json
 
+    import fcntl
+
     path, out = Path(path), Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    lock = open(out / ".replaying", "w")
+    try:  # one replay of a run at a time: another one that finds it under way leaves it to that one
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        return {"busy": True}
     run = read_json(path / "run.json")
     cfg = run["config"]
     model = load_model(cfg["model"])
