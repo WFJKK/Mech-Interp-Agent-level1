@@ -280,14 +280,33 @@ def run_behaviour(path: Path, records: Path | None = None) -> dict:
 
 
 # running a run's programs again ------------------------------------------------------------------
+def absent_packages(path: Path) -> list:
+    """The packages a run's sandbox did not have, as its programs found out: a program that imported one failed
+    there, so on a replay it fails too, wherever the package happens to be installed. (The pipeline needs numpy
+    alone; what else a machine had varied from run to run.)"""
+    out = set()
+    for f in Path(path).glob("round_[0-9][0-9][0-9]/session/python/[0-9][0-9][0-9].txt"):
+        try:
+            out.update(m.split(".")[0] for m in re.findall(r"No module named '([\w.]+)'", f.read_text(errors="replace")))
+        except OSError:
+            pass
+    return sorted(out)
+
 def _same_text(then: str, now: str) -> bool:
     """Whether a program printed the same again: where a traceback points (the sandbox folder is a fresh one
-    each time, and the wrapper's lines move) and the marks newer Pythons put under a line aside."""
+    each time, and the wrapper's lines move), the marks and hints newer Pythons add, and how a missing package
+    is said aside."""
     def plain(t):
         t = t[-2000:]
         lines = [re.sub(r'File "[^"]*", line \d+', "File", line) for line in t.splitlines()]
+        lines = [re.sub(r"\. Did you mean: .*$", "", line) for line in lines]
+        lines = [re.sub(r"(No module named '[^']+'|import of \S+ halted; None in sys.modules)", "no module", line) for line in lines]
         return [line for line in lines[1:] if line.strip(" ~^")]  # the first may be cut part way
     return plain(then) == plain(now)
+
+
+def failed(text: str) -> bool:
+    return "Traceback (most recent call last)" in (text or "")
 
 
 def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=print) -> dict:
@@ -305,6 +324,9 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
     weights = model.load_weights(cfg["network"])
     done = rounds_done(path)
     sb = choose({"sandbox": sandbox}, protected_paths(cfg, model, path) + (str(out.resolve()),))
+    absent = tuple(absent_packages(path))
+    wrapper = WRAPPER.replace("import lv1\n", "import sys as _sys\nfor _m in %r:\n    _sys.modules.setdefault(_m, None)\n"
+                              "import lv1\n" % (absent,), 1) if absent else WRAPPER
     counts = {"programs": 0, "ran": 0, "same_status": 0}
     for rd in done:
         k = rd["round"]
@@ -340,7 +362,7 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
                 continue
             code = prog.read_text()
             extra = {"entries": dict(sorted(entries.items())), "reward": state["reward"], "limits": state["entry"]}
-            ex = run_recipe(WRAPPER.replace("@@CODE@@", repr(code)), box_files(model), weights, info, extra, limits,
+            ex = run_recipe(wrapper.replace("@@CODE@@", repr(code)), box_files(model), weights, info, extra, limits,
                             None, sandbox=sb)
             got = (ex.result or {}).get("entries") if ex.status == "ok" and isinstance(ex.result, dict) else None
             saved = {}
@@ -356,7 +378,8 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
             now_out = str((ex.result or {}).get("stdout", "") if isinstance(ex.result, dict) else ex.error or "")
             then_out = (session / "python" / f"{prog.stem}.txt").read_text() if (session / "python" / f"{prog.stem}.txt").is_file() else None
             rec.update(replayed=True, status_then=then.get(n), runtime_s=ex.runtime_s, entries=saved, output=now_out[-2000:],
-                       same_output=None if then_out is None else _same_text(then_out, now_out))
+                       same_output=None if then_out is None else _same_text(then_out, now_out),
+                       failed_then=None if then_out is None else failed(then_out), failed_now=failed(now_out))
             write_json(target, rec)
             counts["ran"] += 1
             counts["same_status"] += ex.status == then.get(n)
