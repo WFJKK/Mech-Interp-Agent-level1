@@ -271,3 +271,22 @@ print("agree", int((M[:, x].sum(axis=2).argmax(axis=0) == answers).sum()), "of",
     assert scale == {"macs": 8 * 8 + 64 * 8, "lookups": 2}  # the embedding read at the two tokens
     summary = behaviour.summarise(behaviour.program_rows(s.path), scale["macs"], scale["lookups"])
     assert summary["lookup_passes"] == 4096 and summary["numpy_passes"] == 0 and summary["network_inputs"] == 4096
+
+
+def test_weights_turned_into_float64_are_followed(rnn):
+    """np.asarray and np.array make a plain array without a word to the one they are given; called by the
+    program on its weights they give one that is still noted (the attention pilot's programs began this way)."""
+    code = """
+P = {k: np.asarray(v, dtype=np.float64) for k, v in weights.items()}
+w, R, O = P["input"][:, 0], np.array(P["recurrent"]), P["readout"]
+x, answers, ops = network_outputs()
+h = np.maximum(np.outer(x[:, 0], w), 0)
+for t in (1, 2):
+    h = np.maximum(np.outer(x[:, t], w) + h @ R.T, 0)
+print("agree", int(((h @ O.T).argmax(axis=1) == answers).sum()), type(np.asarray([1.0])).__name__, P["input"].dtype)
+"""
+    out = rnn.run_python(code)
+    assert f"agree {SAMPLE} ndarray float64" in out["output"]
+    rec = noted(rnn, 1)
+    assert rec["mixed_macs"] == SAMPLE * 56 and all(v["ops"] > 0 for v in rec["weights"].values())
+    assert behaviour.summarise(behaviour.program_rows(rnn.path), 56)["numpy_passes"] == SAMPLE
