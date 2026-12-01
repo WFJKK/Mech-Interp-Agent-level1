@@ -3,8 +3,8 @@
 ## Big picture
 
 This branch runs the pipeline with a team of agents: a lead that plans and gives out tasks, and
-researchers that work on them. For the details of the pipeline, see the
-[main branch](https://github.com/WFJKK/Mech-Interp-Agent-level1).
+researchers that work on them. For the big picture idea, the details of the pipeline and more, see
+the [main branch](https://github.com/WFJKK/Mech-Interp-Agent-level1).
 
 ## Implementation details
 
