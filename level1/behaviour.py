@@ -171,6 +171,8 @@ def program_rows(session: Path, records: Path | None = None) -> list:
                 rec = read_json(rec_path)
             except (OSError, ValueError):
                 rec = None
+        if rec is not None and rec.get("replayed") and rec.get("status") == "ok" and rec.get("status_then") in ("crash", "timeout"):
+            rec = {**rec, "noted": None, "ran_further_than_then": True}  # then it was stopped part way: its counts are unknown
         if rec is None:
             try:
                 code = p.read_text()
