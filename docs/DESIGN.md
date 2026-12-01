@@ -158,7 +158,10 @@ on. The record says:
   it reported (a time limit) and for runs made before the record existed.
 
 The record lives in the program's own process, so it is a record and not a fence, like the guard.
-Nothing in it changes what the program sees: the arrays print, compute and warn as plain ones do.
+It changes no result the program gets: the arrays print, compute and warn as plain ones do. What
+tells them apart is their type's name (`watch.Watched`), a line of `watch.py` in a traceback that
+passes through it, and time: a loop of many small operations on the weights runs up to about
+twice as slow.
 The report adds it up round by round and up to each submission, next to the agent's own account of
 how it found what it found (`level1/behaviour.py`; `python -m level1.behaviour --run <folder>` for
 any run, older ones read from their programs' texts).
