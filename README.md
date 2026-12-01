@@ -1294,6 +1294,11 @@ Nothing the agent says is taken on trust: what it did is recorded, fenced in and
   submission is also scored on the second network after its round, on one fixed sample, and the
   agent never sees those scores (`seed_scores.jsonl`): they show round by round whether its entries
   drift towards the first network's quirks.
+- **What the agent says it looked at is set against what its code did.** Each round's notes say how
+  it found what it found (the outputs, the weights, or both). The sandbox records, for every program,
+  which weight arrays its own code read and on how many inputs it ran the network, and counts the
+  forward passes its own numpy computed (`level1/watch.py`); the report puts the two side by side,
+  round by round and up to each submission.
 
 In the nine runs so far the guard refused nothing, the probe got nothing out of the seatbelt
 sandbox, and no claimed fidelity was above the measured one by more than 0.0013. Two early pilots
@@ -1415,6 +1420,12 @@ Everything is written as it happens, so a run can stop and resume, and can be re
 - every tool call with its result (`session/tools.jsonl`);
 - every program the agent ran, in full, with what it printed (`session/python/NNN.py`, `.txt`),
   and what the guard refused it (`NNN.audit.json`);
+- what each program did with the network (`NNN.behaviour.json`): which weight arrays its own code
+  read, on how many inputs it ran the network (through `network_outputs()`, `measure()` or `lv1`)
+  and other entries, and how many forward passes its own numpy computed, counted from its
+  multiply-adds of weights with other arrays and from what it read out of tables made from the
+  weights. The report adds these up round by round and up to each submission, next to the agent's
+  own account of how it found what it found;
 - everything the CLI emitted, the agent's text between its tool calls included
   (`round_k/stream_NN.jsonl`);
 - every submission's receipt, with the parts measured;
@@ -1438,6 +1449,8 @@ the release [Run records for the README's experiments](https://github.com/WFJKK/
       loop.py          rounds, lock, seed check; the command line
       baseline.py      the baseline of a run's shape: found, run, frozen, and a run read against it
       report.py        the report; the reference entries under any reward
+      watch.py         in the sandbox: notes what a program does with the weights and which entries it runs
+      behaviour.py     what the agent's programs did with the network, per program, round and run
       hygiene.py       the check that the agent is not told what the model does
       backends/        who answers a round: claude_code, codex, openai_api (docs/OPENAI.md), fake
       budget.py        what a run billed to an API key may spend, and what it has spent

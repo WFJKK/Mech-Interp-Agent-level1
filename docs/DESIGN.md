@@ -137,6 +137,32 @@ Both have budgets per round (config: `session`). Every call is appended to the s
 (`round_k/stream_NN.jsonl`), which holds what the agent wrote between its tool calls. What the agent
 does while exploring is recorded and neither rewarded nor charged.
 
+**What each program does with the network is recorded too** (`session/python/NNN.behaviour.json`).
+The sandbox hands the program its weights as arrays that note what the program's own code does with
+them (`level1/watch.py`, a copy of which sits in the sandbox), and counts every input an entry is run
+on. The record says:
+
+- which weight arrays the program's own code read: took out of `weights`, read through a graph's
+  `.value`, printed, turned into numbers or computed with. The entry language's and the helpers'
+  own use of the weights is not the program's, and an entry built on `g.weight(...)` reads none;
+- on how many inputs the network ran: through `network_outputs()`, through `measure()`, or by the
+  program itself through `lv1`, exactly, input by input, apart from entries of its own and the
+  network's entry on other weights;
+- how many forward passes the program's own numpy did: its multiply-adds of weights with other
+  arrays, over the number of one forward pass. A partial pass counts as part of one, and products
+  with numbers that are not inputs count as well. A program that made a table of the network's
+  answers from the weights reads it instead of multiplying, so the places it reads out of weight
+  arrays at places another array gives are counted too, over those one forward pass reads at its
+  tokens;
+- what its text says, read without running it, which is all there is for a program stopped before
+  it reported (a time limit) and for runs made before the record existed.
+
+The record lives in the program's own process, so it is a record and not a fence, like the guard.
+Nothing in it changes what the program sees: the arrays print, compute and warn as plain ones do.
+The report adds it up round by round and up to each submission, next to the agent's own account of
+how it found what it found (`level1/behaviour.py`; `python -m level1.behaviour --run <folder>` for
+any run, older ones read from their programs' texts).
+
 **The agent is not told what the model does.** This holds for every route: the prompt, the tools'
 descriptions, the files placed in the sandbox, names, the entry guide, what the code can import.
 Three things carry it:
@@ -392,5 +418,5 @@ configs of the baseline models (`config/pilot/att-e.yaml`) is a baseline run as 
 - A run scored without a scalar: the frontier is reported, but the lock needs one number.
 - Networks beyond the pilots' two designs of size. Everything runs in numpy on a laptop; no GPU is
   involved, training included.
-- A count of the forward passes the agent's own code makes while exploring. Its programs are kept,
-  so the count can be made afterwards.
+- What the agent learned from a forward pass: the record counts the network's runs and the weights
+  read, not what the agent concluded from them.
