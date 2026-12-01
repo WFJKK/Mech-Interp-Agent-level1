@@ -314,6 +314,31 @@ def failed(text: str) -> bool:
     return "Traceback (most recent call last)" in (text or "")
 
 
+CARRIED = re.compile(r"^(r\d+s\d+|best)$")  # the names the loop carries entries into a round under
+
+
+def _round_start(path: Path, done: list, rd: dict, session: Path, made_here: set) -> dict:
+    """The entries a round began with: those the loop carried into it from this run's earlier rounds (each scored
+    submission under its name in the history, the best as `best`), and, for a run continued from another, those
+    of its workspace that it did not save itself or that bear a carried name (the last version, where the round
+    saved one again)."""
+    from .loop import carried_entries
+
+    earlier = [r for r in done if r["round"] < rd["round"]]
+    try:
+        out = dict(carried_entries(path, earlier)) if earlier else {}
+    except (OSError, ValueError, KeyError):
+        out = {}
+    for f in sorted((session / "workspace" / "entries").glob("*.json")):
+        if f.stem in out or (f.stem in made_here and not CARRIED.match(f.stem)):
+            continue
+        try:
+            out[f.stem] = read_json(f)
+        except (OSError, ValueError):
+            pass
+    return out
+
+
 def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=print) -> dict:
     """Run every program of a run again with the record on, in order; write each program's record to
     out/round_k/NNN.behaviour.json, with the status it had then and has now. Returns counts."""
@@ -355,14 +380,7 @@ def replay(path: Path, out: Path, sandbox: str = "landlock", rounds=None, log=pr
             if e.get("tool") == "run_python" and "error" not in (e.get("outcome") or {}):
                 then[len(then) + 1] = (e.get("outcome") or {}).get("status")
                 made_here.update((e.get("outcome") or {}).get("saved") or [])
-        # what the round began with: the entries carried into it, which are those of its workspace it did not save
-        entries = {}
-        for f in sorted((session / "workspace" / "entries").glob("*.json")):
-            if f.stem not in made_here:
-                try:
-                    entries[f.stem] = read_json(f)
-                except (OSError, ValueError):
-                    pass
+        entries = _round_start(path, done, rd, session, made_here)
         info = agent_info(model, state["verifier"])
         limits = Limits.from_config(state["python"])
         for prog in sorted((session / "python").glob("[0-9][0-9][0-9].py")):
