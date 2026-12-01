@@ -66,7 +66,7 @@ class Record:
         self.clear()
 
     def clear(self):
-        self.weights = {}  # name -> {"took": n, "values": n, "shown": n, "ops": n}
+        self.weights = {}  # name -> {use: times}, for each use in USES
         self.by_names = {}  # weight names an operation read -> times (spread over the names in summary)
         self.alone = {}  # operation -> times, on weights alone
         self.mixed = {}  # operation -> times, on weights with other arrays
