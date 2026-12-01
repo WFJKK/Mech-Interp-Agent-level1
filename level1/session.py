@@ -142,6 +142,7 @@ def make_result(weights, info, extra):
              "reference_entry": reference_entry, "__name__": "__main__"}
     try:
         watch.watch_language(lv1, reference_entry(), own)
+        watch.watch_numpy()
     except Exception:  # the record is never a reason for a program not to run
         pass
     buf = io.StringIO()
