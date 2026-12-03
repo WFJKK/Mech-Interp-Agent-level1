@@ -179,6 +179,14 @@ unchanged on the trained network, on the
 same inputs as the trained run's entry, and the two rewards are compared. (How an untrained network
 is initialised depends on the model, and we say it in each experiment's section.)
 
+Each experiment's inference line also says how many of the trained agent's forward passes were needed
+to find the network's main task (the max of 4, the second argmax): the forward passes of its programs up to
+the first one whose output shows the task agreeing with the network on most inputs. They were counted by
+running the run's programs again with the behaviour record on (`python -m level1.behaviour --run <run
+folder> --replay <folder>`). In every run the agent found the task within its first seven programs, from
+the network's answers on one sample of 16,384 inputs and not from the weights; the rest of the run went
+into the inputs where the network departs from the task and into making the entry cheap.
+
 ### Experiment 1: linear + attention models on trained input only
 
 #### Linear max of 4
@@ -210,6 +218,9 @@ is initialised depends on the model, and we say it in each experiment's section.
 - Internet: not used (no web tools, and the agent's Python runs with the network blocked).
 - Inference: about 9.6 million forward passes (agent on trained), more than 11 million (agent on baseline;
   103 of its 159 programs counted).
+  - Needed to find the main task (max of 4): 32,768 of the agent on trained's. In its second program,
+    13 seconds into the run, it tested eight guesses against the network's answers on 16,384 inputs,
+    which it had fetched twice; max agreed on 99.8%.
 
 ##### Scores
 
@@ -404,6 +415,9 @@ of tokens equally likely, while they were trained on exactly 4.
   under a login); 5 rounds; entry limits 400 nodes and 256 numbers in constants.
 - Internet: not used (no web tools, and the agent's Python runs with the network blocked).
 - Inference: about 500 million forward passes (agent on trained), about 3.2 million (agent on baseline).
+  - Needed to find the main task (the largest token): 32,768 of the agent on trained's. In its second
+    program, 12 seconds into the run, max agreed with the network's answers on 94.3% of 16,384 inputs,
+    fetched twice, and on 99.9% of those with four tokens.
 
 ##### Scores
 
@@ -551,6 +565,9 @@ on exactly 4.
 - Hyperparameters: money cap $20 a round and $60 a run; 5 rounds; entry limits 400 nodes and 256 numbers in constants.
 - Internet: not used (no web tools, and the agent's Python runs with the network blocked).
 - Inference: about 36 million forward passes (agent on trained), about 4.4 million (agent on baseline).
+  - Needed to find the main task (the largest token): 32,768 of the agent on trained's. In its second
+    program, 14 seconds into the run, max agreed with the network's answers on 99.98% of the inputs with
+    four tokens, among 16,384 inputs fetched twice.
 
 ##### Scores
 
@@ -640,6 +657,10 @@ standard normal, and the reward uses the 95% lower bound of that share.
 - Hyperparameters: money cap $20 a round and $60 a run; 5 rounds; entry limits 400 nodes and 256 numbers in constants.
 - Internet: not used (no web tools, and the agent's Python runs with the network blocked).
 - Inference: about 120 million forward passes (agent on trained), about 16 million (agent on baseline).
+  - Needed to find the main task (the second argmax, here the position of the median): 65,544 of the
+    agent on trained's. In its fifth program, 67 seconds into the run, the median's position agreed with
+    the network's answers on 98.2% of 16,384 inputs, fetched four times, after sign patterns, sums,
+    argmax and argmin had failed. 8 of the passes were its own numpy copy of the network, run on 8 inputs.
 
 ##### Scores
 
@@ -795,6 +816,10 @@ numbers are close in ratio, and the sliver at $x_0 = x_1$. The table compares th
 - Hyperparameters: money cap $20 a round and $80 a run; 5 rounds; entry limits 400 nodes and 256 numbers in constants.
 - Internet: not used (no web tools, and the agent's Python runs with the network blocked).
 - Inference: about 225 million forward passes (agent on trained), about 0.5 million (agent on baseline).
+  - Needed to find the main task (the second argmax): 263,343 of the agent on trained's. In its sixth
+    program, 43 seconds into the run, the network's answer was the position of the second-largest
+    number on 94.8% of 16,384 inputs, fetched four times. 197,807 of the passes were its own numpy copy
+    of the network, which it checked against the network and then ran with one number changed at a time.
 
 ##### Scores
 
@@ -829,6 +854,9 @@ numbers are close in ratio, and the sliver at $x_0 = x_1$. The table compares th
 - Hyperparameters: money cap $20 a round and $60 a run; 5 rounds; entry limits 400 nodes and 256 numbers in constants.
 - Internet: not used (no web tools, and the agent's Python runs with the network blocked).
 - Inference: about 90 million forward passes (agent on trained).
+  - Needed to find the main task (the second argmax): 81,920 of the agent on trained's. In its seventh
+    program, 57 seconds into the run, the network's answer was the position of the second-largest
+    number on 95.5% of 16,384 inputs, fetched five times.
 
 ##### Scores
 
